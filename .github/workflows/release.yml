@@ -1,0 +1,46 @@
+name: Build and release
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [manifest.json, .github/workflows/release.yml]
+permissions:
+  contents: write
+concurrency:
+  group: sticky-note-stacks-release
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'kitou-sakura/sticky-note-stacks' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.19.0'
+          package-manager-cache: false
+      - run: npm run build && npm test
+      - name: Assemble release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('./manifest.json').version")
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          if gh release view "$version" >/dev/null 2>&1; then
+            echo "A release already exists. Never overwrite published assets."
+            exit 0
+          fi
+          mkdir sticky-note-stacks
+          cp dist/{main.js,manifest.json,styles.css} LICENSE NOTICE.md sticky-note-stacks/
+          name="Sticky-Note-Stacks-$version"
+          zip -q -r "$name.zip" sticky-note-stacks
+          git archive --format=zip --prefix="sticky-note-stacks-$version/" HEAD > "$name-source.zip"
+          (cd dist && sha256sum main.js manifest.json styles.css) > SHA256SUMS.txt
+          sha256sum "$name.zip" "$name-source.zip" >> SHA256SUMS.txt
+          gh release create "$version" --target "$GITHUB_SHA" --title "Sticky Note Stacks $version" \
+            --notes-file RELEASE.md dist/{main.js,manifest.json,styles.css} "$name.zip" "$name-source.zip" SHA256SUMS.txt
