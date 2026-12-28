@@ -1,5 +1,7 @@
 # Sticky Note Stacks
 
+眼馋便签功能的相关功能很久了，可惜一直没人做，感谢ai神力订制轮子时代，说了三次话就做出来了。主要继承了原版的各项功能，并追加了堆叠和隐藏贴边。
+
 Turn Markdown files into floating notes. Drop one title bar onto another to make a stack, then drag the stack to a screen edge. Hover over a colored tab to bring that note back.
 
 把当前笔记变成桌面便签。把两张便签的标题栏拖到一起就能堆叠。拖到屏幕边缘后，移开鼠标自动收起，悬停彩色侧签可展开对应笔记。
@@ -8,7 +10,7 @@ Turn Markdown files into floating notes. Drop one title bar onto another to make
 
 ## 中文安装与操作
 
-适用于 Obsidian 桌面版，主要面向 Windows。移动端不支持。安装前请先停用 Simple Sticky Notes、旧版堆叠版和 Sticky Stacks，避免它们处理同一窗口。无需删除旧设置。
+适用于 Obsidian 桌面版，主要面向 Windows。移动端不支持。安装前请先停用 Simple Sticky Notes等与之相关的插件，避免它们处理同一窗口。无需删除旧设置。
 
 1. 下载发行附件 **Sticky-Note-Stacks-1.2.0.zip**。仓库的 Source code 压缩包需要自行构建。
 2. 解压，把里面的 **sticky-note-stacks** 文件夹放进仓库的 `.obsidian/plugins/`。检查 `.obsidian/plugins/sticky-note-stacks/main.js` 是否存在，避免多套一层文件夹。
