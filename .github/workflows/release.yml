@@ -44,3 +44,27 @@ jobs:
           sha256sum "$name.zip" "$name-source.zip" >> SHA256SUMS.txt
           gh release create "$version" --target "$GITHUB_SHA" --title "Sticky Note Stacks $version" \
             --notes-file RELEASE.md dist/{main.js,manifest.json,styles.css} "$name.zip" "$name-source.zip" SHA256SUMS.txt
+      - name: Verify public release downloads
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('./manifest.json').version")
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          name="Sticky-Note-Stacks-$version"
+          base="https://github.com/$GITHUB_REPOSITORY/releases/download/$version"
+          mkdir verify
+          cd verify
+          for file in main.js manifest.json styles.css "$name.zip" "$name-source.zip" SHA256SUMS.txt; do
+            curl --fail --silent --show-error --location --retry 5 --retry-all-errors --retry-delay 3 \
+              --proto '=https' --proto-redir '=https' -o "$file" "$base/$file"
+          done
+          sha256sum -c SHA256SUMS.txt
+          sha256sum main.js manifest.json styles.css "$name.zip" "$name-source.zip" SHA256SUMS.txt
+          unzip -tq "$name.zip"
+          unzip -tq "$name-source.zip"
+          for file in main.js manifest.json styles.css; do
+            cmp "$file" "../dist/$file"
+            unzip -p "$name.zip" "sticky-note-stacks/$file" | cmp - "$file"
+          done
+          unzip -p "$name-source.zip" "sticky-note-stacks-$version/manifest.json" | cmp - manifest.json
+          node -e "const m=require('./manifest.json'); if(m.id!=='sticky-note-stacks'||m.version!==process.argv[1])process.exit(1)" "$version"

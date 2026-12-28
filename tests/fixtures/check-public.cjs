@@ -55,7 +55,7 @@ class Plugin{
  async saveData(d){this.data=structuredClone(d);}
  async loadData(){return this.data}
 }
-const env={electron:{},'@electron/remote':{screen,BrowserWindow:Win},obsidian:{Plugin,AbstractInputSuggest:class{},PluginSettingTab:class{},setIcon(){},Notice:class{}}};
+const env={electron:{},'@electron/remote':{screen,BrowserWindow:Win},obsidian:{getLanguage:()=> 'zh',Plugin,AbstractInputSuggest:class{},PluginSettingTab:class{},setIcon(){},Notice:class{}}};
 
 const base=load('dist/main.js',env,'module.exports={PluginClass:module.exports,Base:X,Sticky:h,Settings:V}');
 const original=app.plugins.plugins['sticky-note-stacks']=new base.PluginClass();
