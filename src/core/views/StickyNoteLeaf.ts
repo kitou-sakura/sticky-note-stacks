@@ -428,7 +428,7 @@ export class StickyNoteLeaf {
 		if (img?.closest(".markdown-preview-view, .markdown-source-view")) {
 			event.preventDefault();
 			event.stopPropagation();
-			await this.imageOpenService.openFromElement(img, this.activeFile);
+			await this.imageOpenService.openFromElement(img, this.leaf.view instanceof MarkdownView ? this.leaf.view.file : null);
 			return;
 		}
 
@@ -444,7 +444,7 @@ export class StickyNoteLeaf {
 
 		event.preventDefault();
 		event.stopPropagation();
-		await this.imageOpenService.openFromLinkPath(imagePath, this.activeFile);
+		await this.imageOpenService.openFromLinkPath(imagePath, this.leaf.view instanceof MarkdownView ? this.leaf.view.file : null);
 	}
 
 

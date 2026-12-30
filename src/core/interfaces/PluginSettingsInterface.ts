@@ -17,6 +17,7 @@ export const DEFAULT_HEIGHT = 320;
 export interface IPluginSettings {
 	/** Restore sticky notes (file, position, size, colors, opacity) on startup. */
 	saveWorkspace: boolean;
+	closeMainToTray: boolean;
 	/** Show sticky windows in the OS taskbar. */
 	taskbarVisibility: boolean;
 	/** Default pin mode for newly opened sticky notes. */
@@ -45,6 +46,7 @@ export interface IPluginSettings {
 
 export const DEFAULT_SETTINGS: IPluginSettings = {
 	saveWorkspace: false,
+	closeMainToTray: false,
 	taskbarVisibility: true,
 	pinOption: PinOptions.ALWAYS,
 	sizeOption: SizeOptions.REMEMBER_LAST,

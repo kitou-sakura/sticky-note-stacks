@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.2 — 2026-12-31
+
+- Add optional Windows per-vault close-to-tray support, disabled by default. Restore the main window from the tray while preserving floating notes; provide an explicit normal close action.
+- Follow internal note links inside a sticky window with a title matching the displayed file, a Back button, and a return to the original anchor when reopened. Keep stack membership and workspace restore anchored to the original file.
+- Resolve relative images from the currently displayed note; avoid restoring temporary visiting leaves as independent editors.
+- Extend synthetic navigation, tray and lifecycle checks.
+
 ## 1.2.0 — 2026-12-28
 
 - Prepare the single-plugin 1.1.3 edition for public installation under the independent ID `sticky-note-stacks`. Use the upstream TypeScript source at 1.0.7 with local changes.

@@ -4,7 +4,8 @@
 ;(()=>{
 'use strict';
 const {Setting, Menu, Notice, setIcon, setTooltip}=require('obsidian');
-const {screen, BrowserWindow, getCurrentWindow} = require('@electron/remote');
+const remoteApi = require('@electron/remote');
+const {screen, BrowserWindow, getCurrentWindow} = remoteApi;
 const defaults={auto:true,snap:16,dwell:110,delay:450,duration:220,bottom:true,paper:true};
 const limit = (n,l,h) => Math.max(l,Math.min(n,h));
 const live = n => n && n.w && !n.w.isDestroyed();
@@ -130,6 +131,72 @@ function listen(n,obj,key,fn,capture=false) {
     obj.on(key,fn);n.off.push(()=>{if(live(n))obj.removeListener(key,fn);});
   }
 }
+// Per-main-window tray controller. Owns no secondary windows and no global shortcuts.
+const traySlot=Symbol.for('sticky-note-stacks.main-window-tray');
+class MainWindowTray {
+  constructor(owner,workspace,vault,view,doc,remote,platform=process.platform){
+    Object.assign(this,{owner,workspace,vault,view,doc,remote,platform});
+    this.off=[];this.active=false;this.hidden=false;
+  }
+  valid(){
+    try{return this.platform==='win32' && this.owner && !this.owner.isDestroyed()
+      && this.workspace.rootSplit?.containerEl?.ownerDocument===this.doc
+      && !this.doc.documentElement?.getAttribute('note-id');}catch{return false;}
+  }
+  listen(obj,event,fn){
+    obj.on(event,fn);this.off.push(()=>obj.removeListener(event,fn));
+  }
+  enable(){
+    if(this.active)return true;
+    if(!this.valid()||this.view[traySlot])return false;
+    const {app,Tray,Menu,nativeImage}=this.remote;
+    if(!app?.on||!app?.removeListener||!Tray||!Menu?.buildFromTemplate||!nativeImage?.createFromDataURL)return false;
+    if (['hide','show','showInactive','focus','isVisible','close','on','removeListener'].some(k=>typeof this.owner[k]!=='function'))return false;
+    try{
+      const img=nativeImage.createFromDataURL('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAJ0lEQVR4nGNgGDTg3bHY/6TgUQNGDaDYAAzNpBiAVTOxBuDUPKAAAKtcprDjM8E7AAAAAElFTkSuQmCC');
+      if(img.isEmpty())return false;
+      this.tray=new Tray(img);
+      this.tray.setToolTip(this.vault.getName()+' — Sticky Note Stacks');
+      this.tray.setContextMenu(Menu.buildFromTemplate([
+        {label:ssnText('恢复此仓库主窗口','Show this vault'),click:()=>this.restore(true)},
+        {label:ssnText('真正关闭此仓库','Close this vault'),click:()=>{this.disable();if(this.valid())this.owner.close();}}
+      ]));
+      this.listen(this.tray,'click',()=>this.restore(true));
+      const exit=()=>this.disable();
+      this.listen(app,'before-quit',exit);this.listen(app,'will-quit',exit);
+      this.listen(this.owner,'query-session-end',exit);this.listen(this.owner,'session-end',exit);
+      this.listen(this.owner,'closed',()=>this.disable(false));
+      this.view[traySlot]=this;this.active=true;
+      return true;
+    }catch(err){this.disable();console.warn('Sticky tray unavailable',err);return false;}
+  }
+  restore(focus=false){
+    if(!this.valid())return;
+    try{if(focus){this.owner.show();this.owner.focus();}
+      else if(this.hidden)this.owner.showInactive();
+      this.hidden=false;}catch(err){console.warn('Sticky tray restore',err);}
+  }
+  disable(restore=true){
+    this.active=false;
+    if(restore)this.restore();
+    for(const off of this.off.splice(0)){try{off();}catch{}}
+    try{this.tray?.destroy();}catch{}
+    this.tray=null;this.hidden=false;
+    if(this.view[traySlot]===this)delete this.view[traySlot];
+  }
+  intercept(event,renderer){
+    if(!this.active||!this.valid()||!this.tray||this.tray.isDestroyed?.()||!event?.preventDefault)return false;
+    if(renderer && (!event.cancelable||!event.stopImmediatePropagation))return false;
+    try{
+      this.owner.hide();this.hidden=true;
+      if(this.owner.isVisible())throw Error('Main window did not hide');
+      event.preventDefault();
+      if(renderer){event.returnValue=false;event.stopImmediatePropagation();}
+      return true;
+    }catch(err){this.disable();console.warn('Sticky tray close declined',err);return false;}
+  }
+}
+
 class StickyStacks {
   constructor(base){
     this.base=base;this.app=base.app;this.map=h.leafsList;
@@ -165,6 +232,12 @@ class StickyStacks {
       this.refresh();this.saveSoon();
     }));
     this.base.registerInterval(window.setInterval(()=>this.sync(),600));
+    // Native links may reuse this popout leaf. Observe actual leaf state after host events;
+    // do not intercept link gestures or rely on activeFile from another window.
+    const syncNavigation=()=>queueMicrotask(()=>{if(!this.dead)this.sync();});
+    for(const event of ['file-open','active-leaf-change','layout-change']){
+      this.base.registerEvent(this.app.workspace.on(event,syncNavigation));
+    }
     this.base.registerInterval(window.setInterval(()=>this.tick(),48));
     this.onDisplay=()=>{for(const g of this.groups){
       const hidden=g.hidden;this.show(g);this.place(g,fit(g.b,area(g.b),g.edge));
@@ -190,8 +263,14 @@ class StickyStacks {
       },1500);
     };
     this.finishClose=()=>{this.shutdown();};
-    this.owner?.on?.('close',this.prepareClose);
-    window.addEventListener?.('beforeunload',this.prepareClose,true);
+    this.tray=new MainWindowTray(this.owner,ws,this.app.vault,window,document,remoteApi);
+    if(this.base.settingsService?.settings?.closeMainToTray===true && !this.tray.enable()){
+      new Notice(ssnText('托盘不可用，仍按正常方式关闭','Tray unavailable; normal closing remains enabled'));
+    }
+    this.handleOwnerClose=e=>{if(!this.tray.intercept(e,false))this.prepareClose();};
+    this.handleBeforeUnload=e=>{if(!this.tray.intercept(e,true))this.prepareClose();};
+    this.owner?.on?.('close',this.handleOwnerClose);
+    window.addEventListener?.('beforeunload',this.handleBeforeUnload,true);
     window.addEventListener?.('pagehide',this.finishClose,true);
     window.addEventListener?.('unload',this.finishClose,true);
     this.base.registerEvent(ws.on('quit',tasks=>{
@@ -202,6 +281,11 @@ class StickyStacks {
   shutdown(){
     if(this.dead)return this.serial;
     this.base.quitting=true;
+    this.base.navLayoutOwned=new Map();
+    for(const raw of this.map?.values()||[]){
+      const actual=raw.nav?.valid(raw.leaf?.view?.file)?raw.leaf.view.file.path:null,anchor=raw.activeFile?.path;
+      if(raw.leaf?.id&&actual&&actual!==anchor)this.base.navLayoutOwned.set(raw.leaf.id,actual);
+    }
     this.base.stopped=true;
     this.onunload(true);
     return this.serial;
@@ -229,13 +313,14 @@ class StickyStacks {
   }
   onunload(quitting=false){
     if(this.dead)return;
+    this.tray?.disable();
     this.dead=true;window.clearTimeout(this.pending);window.clearTimeout(this.timer);
     window.clearTimeout(this.cancelClose);
     if(this.prepareClose){
-      window.removeEventListener?.('beforeunload',this.prepareClose,true);
+      window.removeEventListener?.('beforeunload',this.handleBeforeUnload,true);
       window.removeEventListener?.('pagehide',this.finishClose,true);
       window.removeEventListener?.('unload',this.finishClose,true);
-      try{this.owner?.removeListener?.('close',this.prepareClose);}catch{}
+      try{this.owner?.removeListener?.('close',this.handleOwnerClose);}catch{}
     }
     // Each editor already saved its id and path when attached. During quit
     // the host may have removed some leaves, so keep the last complete list.
@@ -247,7 +332,9 @@ class StickyStacks {
     if(!this.ready||this.dead||!this.map)return;
     for(const [raw,n] of this.notes){
       if(!live(n)||this.map.get(raw.title)!==raw){this.remove(n);continue;}
+      raw.syncNavigation?.();
       if(n.header!==raw.view?.containerEl?.querySelector('.view-header')||!n.tools?.isConnected)this.mount(n);
+      if(n.back)n.back.hidden=!raw.canGoBack?.();
       if(n.tint!==color(n)){n.tint=color(n);this.render(n.g);}
       if(n.g.active===n&&n.g.chip&&!n.g.motion&&!this.drag&&!this.railPress&&n.g.pinned!==(!!n.g.edge||n.w.isAlwaysOnTop()))this.syncRail(n.g);
     }
@@ -751,6 +838,8 @@ class StickyStacks {
     this.unmount(n);
     n.header=h;h.classList.add('sst-header');
     const doc=n.doc,tools=n.tools=make(doc,h,'div','sst-tools');
+    n.back=icon(doc,tools,'arrow-left',ssnText('返回上一笔记','Back to previous note'),()=>void n.raw.goBack?.());
+    n.back.hidden=!n.raw.canGoBack?.();
     icon(doc,tools,'layers',ssnText('堆叠与贴边','Stacking and docking'),e=>this.menu(e,n));
     n.lock=icon(doc,tools,'panel-right-close',ssnText('暂停自动收起','Pause auto-hide'),()=>{n.g.hold=!n.g.hold;n.g.last=Date.now();this.render(n.g);});
     const down=e=>{if(!e.target.closest('.view-actions, .sst-tools, button, input'))this.begin(e,n,null);};
@@ -891,6 +980,14 @@ class IntegratedSettings extends G{
   display(){
     super.display();
     const c=this.containerEl,p=this.settingService.plugin.stacks;
+    if(process.platform==='win32')new Setting(c).setName(ssnText('关闭主窗口时隐藏到托盘','Hide main window to tray on close'))
+      .setDesc(ssnText('仅隐藏本仓库主窗口，保留悬浮便签。托盘菜单可真正关闭此仓库。默认关闭。','Only hides this vault main window; leaves sticky notes visible. Use its tray menu to close the vault. Off by default.'))
+      .addToggle(t=>t.setValue(!!p.tray?.active).onChange(async value=>{
+        const enabled=value&&!!p.tray?.enable();
+        if(!enabled)p.tray?.disable();
+        if(value&&!enabled){t.setValue(false);new Notice(ssnText('托盘不可用','Tray unavailable'));}
+        await this.settingService.updateSettings({closeMainToTray:enabled});
+      }));
     new Setting(c).setName(ssnText('便签堆叠与贴边','Stacking and docking')).setHeading();
     c.createEl('p',{text:ssnText('拖动标题到另一张便签的标题栏即可堆叠。拖动侧签可排序，拖出可拆分。贴边后，移到彩色侧签上即可展开对应便签。','Drag one title bar onto another to stack notes. Drag tabs to reorder or pull one out to separate it. Hover over a docked tab to reveal its note.')});
     const toggle=(key,name,desc)=>new Setting(c).setName(name).setDesc(desc).addToggle(t=>t.setValue(p.opts[key]).onChange(v=>{
@@ -915,7 +1012,96 @@ class IntegratedSettings extends G{
 
 // During openFile the leaf can still have an empty view. The active view in
 // the main workspace belongs to a different note and must not supply its title.
+// A sticky window owns an anchor; its native leaf can visit other vault files.
+class StickyNavigation {
+  constructor(leaf,vault,anchor){
+    this.leaf=leaf;this.vault=vault;this.anchor=anchor;this.route=anchor?[anchor]:[];
+    this.index=this.route.length-1;this.current=null;this.pending=null;
+  }
+  valid(file){
+    if(!file?.path)return false;
+    try{return this.vault.getAbstractFileByPath(file.path)===file;}catch{return false;}
+  }
+  observe(){
+    const f=this.leaf.view?.file,actual=this.valid(f)?f:null;
+    const changed=actual!==this.current;
+    if(!changed)return false;
+    this.current=actual;
+    if(!actual)return true;
+    if(this.pending?.file===actual){this.index=this.pending.index;return true;}
+    if(this.route[this.index]===actual)return true;
+    if(this.index>0&&this.route[this.index-1]===actual){this.index--;return true;}
+    if(this.index+1<this.route.length&&this.route[this.index+1]===actual){this.index++;return true;}
+    this.route=this.route.slice(0,this.index+1);
+    this.route.push(actual);this.index=this.route.length-1;
+    // Keep the anchor plus the most recent visits; never persist history.
+    if(this.route.length>65){this.route.splice(1,1);this.index--;}
+    return true;
+  }
+  previous(){
+    for(let i=this.index-1;i>=0;i--)if(this.valid(this.route[i]))return {file:this.route[i],index:i};
+    return null;
+  }
+  async go(target){
+    if(this.pending||!target||!this.valid(target.file))return false;
+    this.pending=target;
+    try{
+      await this.leaf.openFile(target.file);
+      this.observe();
+      return this.current===target.file&&this.valid(target.file);
+    }catch{return false;}
+    finally{this.pending=null;this.observe();}
+  }
+  async back(){
+    this.observe();
+    return this.go(this.previous());
+  }
+  async home(requested=this.anchor){
+    this.observe();
+    if(requested!==this.anchor||!this.valid(this.anchor)||this.pending)return false;
+    if(this.current!==this.anchor&&!await this.go({file:this.anchor,index:0}))return false;
+    this.route=[this.anchor];this.index=0;return true;
+  }
+}
 class StackNote extends h{
+  async initStickyNote(...args){
+    await super.initStickyNote(...args);
+    const vault=this.settingService.plugin.app.vault;
+    if(this.activeFile&&vault.getAbstractFileByPath?.(this.activeFile.path)===this.activeFile){
+      this.nav=new StickyNavigation(this.leaf,vault,this.activeFile);this.syncNavigation();
+    }
+  }
+  syncNavigation(){
+    if(!this.nav)return false;
+    const changed=this.nav.observe(),view=this.leaf.view;
+    const title=this.resolveHeaderTitle();
+    if(view&&view!==this.view){
+      this.appearanceObserver?.disconnect();this.appearanceObserver=undefined;
+      this.titleObserver?.disconnect();this.titleObserver=undefined;
+      this.viewInitialized=false;this.view=view;this.initView();
+      return true;
+    }
+    if(changed||title!==this.lastHeaderName){this.refreshNoteTitle();return true;}
+    return false;
+  }
+  resolveHeaderTitle(){
+    if(!this.nav)return super.resolveHeaderTitle();
+    const file=this.nav.current;
+    return file?this.formatHeaderTitle(file.basename):ssnText('文件不可用','File unavailable');
+  }
+  canGoBack(){return !!this.nav?.previous();}
+  async goBack(){
+    if(!this.nav||this.nav.pending)return;
+    if(!await this.nav.back())new Notice(ssnText('无法返回上一笔记','Cannot return to the previous note'));
+    this.syncNavigation();this.settingService.plugin.stacks?.sync();
+  }
+  async returnToAnchor(file){
+    if(!this.nav)this.nav=new StickyNavigation(this.leaf,this.settingService.plugin.app.vault,this.activeFile);
+    const ok=await this.nav.home(file);
+    this.syncNavigation();
+    if(!ok)new Notice(ssnText('无法返回原便签，原文件可能已移除或正在跳转','Cannot return to the original note; it may be missing or still loading'));
+    return ok;
+  }
   getCurrentFile(){
     return this.activeFile || this.leaf.view?.file || super.getCurrentFile();
   }
@@ -962,19 +1148,25 @@ class SimpleStickyNotes extends X{
   }
   addOnLayoutReadListener(){
     const ws=this.app.workspace,settings=this.settingsService.settings;
-    if(settings.saveWorkspace)return super.addOnLayoutReadListener();
+    // Keep normal host restore for anchored notes when requested, but never
+    // serialize a temporary visiting leaf as another independent editor.
     const previous=new Map((settings.workspaceNotes||[]).filter(r=>r?.id&&r.filePath).map(r=>[r.id,r.filePath]));
     const original=ws.getLayout,plugin=this;
     if(typeof original==='function'){
       const filtered=function(...args){
         const layout=original.apply(this,args),windows=layout?.floating?.children;
-        if((plugin.stopped&&!plugin.quitting)||plugin.settingsService.settings.saveWorkspace||!Array.isArray(windows))return layout;
-        const owned=new Map(previous);
-        if(plugin.quitting)for(const r of plugin.settingsService.settings.workspaceNotes||[]){
-          if(r?.id&&r.filePath)owned.set(r.id,r.filePath);
+        if((plugin.stopped&&!plugin.quitting)||!Array.isArray(windows))return layout;
+        const keep=plugin.settingsService.settings.saveWorkspace;
+        const owned=keep?new Map():new Map(previous);
+        if(plugin.quitting){
+          if(!keep)for(const r of plugin.settingsService.settings.workspaceNotes||[]){
+            if(r?.id&&r.filePath)owned.set(r.id,r.filePath);
+          }
+          for(const [id,path] of plugin.navLayoutOwned||[])owned.set(id,path);
         }
         for(const raw of h.leafsList.values()){
-          if(raw.leaf.id&&raw.activeFile?.path)owned.set(raw.leaf.id,raw.activeFile.path);
+          const anchor=raw.activeFile?.path,actual=raw.nav?.valid(raw.leaf.view?.file)?raw.leaf.view.file.path:anchor;
+          if(raw.leaf.id&&actual&&(!keep||actual!==anchor))owned.set(raw.leaf.id,actual);
         }
         if(!owned.size)return layout;
         const children=windows.filter(w=>w.type!=='window'||!stickyWindow(w,owned));
@@ -987,6 +1179,7 @@ class SimpleStickyNotes extends X{
       ws.getLayout=filtered;
       this.restoreLayoutReader=()=>{if(ws.getLayout===filtered)ws.getLayout=original;};
     }
+    if(settings.saveWorkspace)return super.addOnLayoutReadListener();
     // Older releases let the workspace remember each editor separately.
     // Match the saved leaf id AND path; never close a main-window tab.
     ws.onLayoutReady(()=>{
@@ -1031,12 +1224,23 @@ class SimpleStickyNotes extends X{
     this.openingNotes.add(file);
     try{
       const existing=this.stacks.notes.get(h.findByFilePath(file.path));
-      if(live(existing))this.stacks.select(existing,true,true);
+      if(live(existing)){
+        if(!existing.raw.returnToAnchor||await existing.raw.returnToAnchor(file))this.stacks.select(existing,true,true);
+      }
       else await this.openStickyNotePopup(file);
     }catch(err){
       console.warn('Simple Sticky Notes: open current note',err);
       new Notice(ssnText('未能打开当前笔记的便签，请稍后重试。','Could not open the current note. Try again.'));
     }finally{this.openingNotes.delete(file);}
+  }
+  async openStickyNotePopup(file=null,...args){
+    const requested=file??this.app.workspace.getActiveFile();
+    const existing=requested&&h.findByFilePath(requested.path);
+    if(existing?.returnToAnchor&&existing.mainWindow&&!existing.mainWindow.isDestroyed()){
+      if(await existing.returnToAnchor(requested))existing.focusStickyWindow();
+      return;
+    }
+    return super.openStickyNotePopup(file,...args);
   }
   async createNewStickyNote(){
     await this.initializing;
