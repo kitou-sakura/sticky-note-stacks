@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.3 — 2026-12-31
+
+- Retry an enabled Windows tray once when workspace layout becomes ready after cold startup.
+- Keep the saved tray preference distinct from runtime availability; show waiting/unavailable state without turning off the preference.
+- Cancel a pending tray startup on close, quit, unload or explicit disable. Keep normal closing and a warning if native tray initialization fails.
+
 ## 1.2.2 — 2026-12-31
 
 - Add optional Windows per-vault close-to-tray support, disabled by default. Restore the main window from the tray while preserving floating notes; provide an explicit normal close action.

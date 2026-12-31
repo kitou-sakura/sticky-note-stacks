@@ -170,6 +170,27 @@ class MainWindowTray {
       return true;
     }catch(err){this.disable();console.warn('Sticky tray unavailable',err);return false;}
   }
+  startWhenReady(wanted,failed){
+    if(!wanted())return;
+    if(this.enable())return;
+    if(this.platform!=='win32'||this.doc.documentElement?.getAttribute('note-id'))return;
+    if(!this.owner){console.warn('Sticky tray unavailable: main window not obtained');failed();return;}
+    this.startupPending=true;
+    const cancel=()=>this.cancelStartup();
+    const app=this.remote.app;
+    this.startupOff=[];
+    for(const [obj,event] of [[app,'before-quit'],[app,'will-quit'],[this.owner,'close'],[this.owner,'query-session-end'],[this.owner,'session-end'],[this.owner,'closed']]){
+      if(!obj?.on||!obj?.removeListener)continue;obj.on(event,cancel);this.startupOff.push(()=>obj.removeListener(event,cancel));
+    }
+    this.workspace.onLayoutReady(()=>{
+      if(!this.startupPending)return;this.cancelStartup();
+      if(wanted()&&!this.enable()){console.warn('Sticky tray unavailable: layout or native prerequisite not met');failed();}
+      this.onStartupStatus?.();
+    });
+  }
+  cancelStartup(){
+    this.startupPending=false;for(const off of this.startupOff?.splice(0)||[]){try{off();}catch{}}
+  }
   restore(focus=false){
     if(!this.valid())return;
     try{if(focus){this.owner.show();this.owner.focus();}
@@ -177,6 +198,7 @@ class MainWindowTray {
       this.hidden=false;}catch(err){console.warn('Sticky tray restore',err);}
   }
   disable(restore=true){
+    this.cancelStartup();
     this.active=false;
     if(restore)this.restore();
     for(const off of this.off.splice(0)){try{off();}catch{}}
@@ -252,6 +274,7 @@ class StickyStacks {
     // A close request is cancellable. Remove only the disposable rails
     // here, leaving editors intact until shutdown is confirmed.
     this.prepareClose=()=>{
+      this.tray?.cancelStartup();
       if(this.dead||this.closing)return;
       this.closing=true;
       for(const g of this.groups){
@@ -264,9 +287,9 @@ class StickyStacks {
     };
     this.finishClose=()=>{this.shutdown();};
     this.tray=new MainWindowTray(this.owner,ws,this.app.vault,window,document,remoteApi);
-    if(this.base.settingsService?.settings?.closeMainToTray===true && !this.tray.enable()){
-      new Notice(ssnText('托盘不可用，仍按正常方式关闭','Tray unavailable; normal closing remains enabled'));
-    }
+    this.tray.startWhenReady(()=>!this.dead&&!this.closing&&!this.base?.quitting&&this.base?.settingsService?.settings?.closeMainToTray===true,()=>{
+      new Notice(ssnText('托盘暂不可用，仍按正常方式关闭','Tray unavailable; normal closing remains enabled'));
+    });
     this.handleOwnerClose=e=>{if(!this.tray.intercept(e,false))this.prepareClose();};
     this.handleBeforeUnload=e=>{if(!this.tray.intercept(e,true))this.prepareClose();};
     this.owner?.on?.('close',this.handleOwnerClose);
@@ -980,14 +1003,20 @@ class IntegratedSettings extends G{
   display(){
     super.display();
     const c=this.containerEl,p=this.settingService.plugin.stacks;
-    if(process.platform==='win32')new Setting(c).setName(ssnText('关闭主窗口时隐藏到托盘','Hide main window to tray on close'))
-      .setDesc(ssnText('仅隐藏本仓库主窗口，保留悬浮便签。托盘菜单可真正关闭此仓库。默认关闭。','Only hides this vault main window; leaves sticky notes visible. Use its tray menu to close the vault. Off by default.'))
-      .addToggle(t=>t.setValue(!!p.tray?.active).onChange(async value=>{
-        const enabled=value&&!!p.tray?.enable();
-        if(!enabled)p.tray?.disable();
-        if(value&&!enabled){t.setValue(false);new Notice(ssnText('托盘不可用','Tray unavailable'));}
-        await this.settingService.updateSettings({closeMainToTray:enabled});
+    if(process.platform==='win32'){
+      const traySetting=new Setting(c).setName(ssnText('关闭主窗口时隐藏到托盘','Hide main window to tray on close'));
+      const updateDesc=()=>traySetting.setDesc(ssnText('仅隐藏本仓库主窗口，保留悬浮便签。托盘菜单可真正关闭此仓库。默认关闭。','Only hides this vault main window; leaves sticky notes visible. Use its tray menu to close the vault. Off by default.')+
+        (this.settingService.settings.closeMainToTray?(p.tray?.active?ssnText(' 当前已生效。',' Active.'):p.tray?.startupPending?ssnText(' 已开启，等待布局就绪。',' Enabled; waiting for workspace.'):ssnText(' 已开启，但托盘暂不可用；仍正常关闭。',' Enabled, but tray unavailable; normal closing remains enabled.')):''));
+      if(p.tray)p.tray.onStartupStatus=updateDesc;
+      updateDesc();
+      traySetting.addToggle(t=>t.setValue(!!this.settingService.settings.closeMainToTray).onChange(async value=>{
+        p.tray?.cancelStartup();
+        if(!value)p.tray?.disable();
+        else if(!p.tray?.enable())new Notice(ssnText('托盘暂不可用，仍按正常方式关闭','Tray unavailable; normal closing remains enabled'));
+        await this.settingService.updateSettings({closeMainToTray:value});
+        updateDesc();
       }));
+    }
     new Setting(c).setName(ssnText('便签堆叠与贴边','Stacking and docking')).setHeading();
     c.createEl('p',{text:ssnText('拖动标题到另一张便签的标题栏即可堆叠。拖动侧签可排序，拖出可拆分。贴边后，移到彩色侧签上即可展开对应便签。','Drag one title bar onto another to stack notes. Drag tabs to reorder or pull one out to separate it. Hover over a docked tab to reveal its note.')});
     const toggle=(key,name,desc)=>new Setting(c).setName(name).setDesc(desc).addToggle(t=>t.setValue(p.opts[key]).onChange(v=>{

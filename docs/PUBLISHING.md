@@ -3,7 +3,7 @@
 ## Public distribution
 
 - Intended repository owner and name are `kitou-sakura/sticky-note-stacks`. Publish only the files in this source tree. Never copy a vault, personal installer, credentials or a user's `data.json`.
-- Keep the versions in manifest.json, versions.json, package.json and package-lock.json consistent. Use the plain release tag `1.2.0`. Put the signed-off notes in RELEASE.md.
+- Keep the versions in manifest.json, versions.json, package.json and package-lock.json consistent. Use the plain release tag matching the manifest (for this candidate, `1.2.3`). Put the signed-off notes in RELEASE.md.
 - Use Node.js 24.19.0, `npm run build` and `npm test`. Confirm a clean build reproduces the files in the installation archive. Check the documented Windows cases in [the acceptance list](ACCEPTANCE.md).
 - The workflow in .github/workflows/release.yml targets the intended repository's main branch. It needs Actions and write access to repository contents. It runs on the initial manifest push and can be started manually. It does not replace published releases.
 - Publish all three runtime files as individual assets, the installable ZIP, the matching source ZIP with full license and the checksum list. Check the public URL without authentication and test BRAT with a separate vault.
@@ -21,7 +21,7 @@ After receiving public approval, sign in at [community.obsidian.md](https://comm
 | --- | --- |
 | Name | Sticky Note Stacks |
 | Identifier | sticky-note-stacks |
-| Release | 1.2.0 |
+| Release | 1.2.3 |
 | Repository | kitou-sakura/sticky-note-stacks |
 | Maintainer | kitou-sakura |
 | Upstream contributor | rephila |

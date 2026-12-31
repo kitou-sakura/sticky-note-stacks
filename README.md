@@ -12,7 +12,7 @@ Turn Markdown files into floating notes. Drop one title bar onto another to make
 
 适用于 Obsidian 桌面版，主要面向 Windows。移动端不支持。安装前请先停用 Simple Sticky Notes等与之相关的插件，避免它们处理同一窗口。无需删除旧设置。
 
-1. 下载发行附件 **Sticky-Note-Stacks-1.2.2.zip**。仓库的 Source code 压缩包需要自行构建。
+1. 下载发行附件 **Sticky-Note-Stacks-1.2.3.zip**。仓库的 Source code 压缩包需要自行构建。
 2. 解压，把里面的 **sticky-note-stacks** 文件夹放进仓库的 `.obsidian/plugins/`。检查 `.obsidian/plugins/sticky-note-stacks/main.js` 是否存在，避免多套一层文件夹。
 3. 在 Obsidian 的「设置 → 第三方插件」允许使用第三方插件，重新加载仓库，启用 **Sticky Note Stacks**。
 4. 打开一篇 Markdown 笔记，点击左侧工具栏的便签图标。想要新建空白随记，可以点侧签末尾的「＋」或在命令面板执行「新建空白随记」。
@@ -29,7 +29,7 @@ Turn Markdown files into floating notes. Drop one title bar onto another to make
 
 **界面与配色**。语言默认跟随 Obsidian，可在设置中选择简体中文或英语。切换后重新启用插件，更新已注册的命令和按钮。中文默认使用作者自定的趣味色名，部分含有俚语。开启「使用标准中文色名」后显示红色、蓝色等标准名称。切换不会改动色值、笔记属性或自己命名的颜色。
 
-**托盘（Windows，可选）**。在插件设置打开「关闭主窗口时隐藏到托盘」，关闭本仓库主窗口时保留悬浮便签。点击托盘图标恢复主窗，托盘菜单可真正关闭本仓库。默认关闭，不改变系统启动项。
+**托盘（Windows，可选）**。在插件设置打开「关闭主窗口时隐藏到托盘」，关闭本仓库主窗口时保留悬浮便签。点击托盘图标恢复主窗，托盘菜单可真正关闭本仓库。默认关闭，不改变系统启动项。启用意愿会保留；如果启动时布局尚未准备好，会在布局就绪后再尝试一次。若托盘仍不可用，会提示并正常关闭。
 
 **便签内导航**。点击内部笔记链接后，标题与正文显示当前笔记，可用返回箭头回到上一笔记；重新从主窗口打开原便签会回到原始文件。堆叠和恢复仍以原始文件为准，临时访问历史不保存。
 
@@ -48,7 +48,7 @@ BRAT users can choose **Add beta plugin** and paste the repository URL. The inst
 
 Language follows Obsidian by default. Choose English or Simplified Chinese in settings. Re-enable the plugin after changing languages to refresh registered commands. Standard Chinese color names are optional. The display switch preserves saved color keys and names you have edited.
 
-**Optional Windows tray:** Enable **Hide main window to tray on close** in the plugin settings. Closing the vault main window hides it while leaving floating notes visible. Click its tray icon to restore it, or select **Close this vault** to actually close it. The setting is off by default and does not change system startup settings.
+**Optional Windows tray:** Enable **Hide main window to tray on close** in the plugin settings. Closing the vault main window hides it while leaving floating notes visible. Click its tray icon to restore it, or select **Close this vault** to actually close it. The setting is off by default and does not change system startup settings. The saved preference remains enabled; if the workspace is not ready during startup, the plugin retries once after layout readiness. If unavailable, it warns and keeps normal closing.
 
 **In-note navigation:** Follow internal note links in the sticky window. Its title and content follow the currently visited note, and the Back arrow returns to the preceding note. Opening the original note again restores that note in its existing sticky window. Stack identity and workspace restore remain attached to the original file; browsing history is not persisted.
 

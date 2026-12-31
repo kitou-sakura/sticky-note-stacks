@@ -52,3 +52,48 @@ test('failure and noncancelable paths do not trap windows',()=>{
  g.ctl.disable();
  const h=fixture();h.remote.Tray=class {constructor(){throw Error('simulated unavailable tray')}};assert.equal(h.ctl.enable(),false);assert.equal(h.main.visible,true);
 });
+test('cold start defers once until main layout exists, keeping requested setting',()=>{
+ const f=fixture(),root=f.workspace.rootSplit;let ready,fail=0,wanted=true;
+ f.workspace.rootSplit=undefined;f.workspace.onLayoutReady=cb=>ready=cb;
+ f.ctl.startWhenReady(()=>wanted,()=>fail++);
+ assert.equal(f.ctl.active,false);assert.equal(f.ctl.startupPending,true);assert.equal(fail,0);
+ f.workspace.rootSplit=root;ready();assert.equal(f.ctl.active,true);assert.equal(f.ctl.startupPending,false);
+ const tray=f.ctl.tray;ready();assert.equal(f.ctl.tray,tray);assert.equal(fail,0);
+ f.ctl.disable();assert.equal(f.app.listenerCount('before-quit'),0);
+});
+test('pending once-only startup never revives after OFF, unload, exit or close',()=>{
+ for(const mode of ['off','disable','quit','close']){
+  const f=fixture(),root=f.workspace.rootSplit;let ready,wanted=true,fail=0;
+  f.workspace.rootSplit=null;f.workspace.onLayoutReady=cb=>ready=cb;
+  f.ctl.startWhenReady(()=>wanted,()=>fail++);
+  if(mode==='off')wanted=false;
+  if(mode==='disable')f.ctl.disable();
+  if(mode==='quit')f.app.emit('before-quit');
+  if(mode==='close')f.main.emit('close',evt());
+  f.workspace.rootSplit=root;ready();ready();
+  assert.equal(f.ctl.active,false);assert.equal(f.ctl.startupPending,false);assert.equal(fail,0);assert.equal(f.app.listenerCount('before-quit'),0);
+ }
+});
+test('nonmain never registers deferred tray; real unavailable only retries once',()=>{
+ const f=fixture();f.doc.documentElement.getAttribute=()=> 'sticky';f.workspace.onLayoutReady=()=>{throw Error('nonmain registered')};
+ f.ctl.startWhenReady(()=>true,()=>{});assert.equal(f.ctl.active,false);
+ const g=fixture();let ready,attempts=0,failed=0;
+ g.workspace.onLayoutReady=cb=>ready=cb;g.remote.Tray=class{constructor(){attempts++;throw Error('unavailable')}};
+ g.ctl.startWhenReady(()=>true,()=>failed++);assert.equal(attempts,1);
+ ready();ready();assert.equal(attempts,2);assert.equal(failed,1);assert.equal(g.ctl.active,false);
+});
+test('renderer-only canceled close cancels pending startup permanently; missing owner warns',()=>{
+ const f=fixture(),root=f.workspace.rootSplit;let ready,reset;
+ f.workspace.rootSplit=null;f.workspace.onLayoutReady=cb=>ready=cb;f.workspace.on=()=>({});
+ const window={addEventListener(){},setTimeout(cb){reset=cb;}};
+ const code=fs.readFileSync('src/side-tabs.js','utf8').split('  watchExit(){')[1].split('  shutdown(){')[0];
+ const Harness=new Function('window','document','getCurrentWindow','MainWindowTray','remoteApi','Notice','ssnText','return class Harness { watchExit(){'+code+' }')(window,f.doc,()=>f.main,Controller,f.remote,()=>{},(a,b)=>a);
+ const h=new Harness();Object.assign(h,{app:{workspace:f.workspace,vault:{getName:()=> 'test'}},base:{settingsService:{settings:{closeMainToTray:true}},registerEvent(){}},groups:new Set(),refresh(){}});
+ h.watchExit();assert.equal(h.tray.startupPending,true);
+ const event=evt();event.cancelable=false;
+ h.handleBeforeUnload(event);assert.equal(h.tray.startupPending,false);assert.equal(h.closing,true);
+ reset();assert.equal(h.closing,false);
+ f.workspace.rootSplit=root;ready();assert.equal(h.tray.active,false);assert.equal(f.app.listenerCount('before-quit'),0);
+ const m=fixture();m.ctl.owner=null;let warned=0;
+ m.ctl.startWhenReady(()=>true,()=>warned++);assert.equal(warned,1);assert.equal(m.ctl.active,false);assert.equal(!!m.ctl.startupPending,false);
+});
