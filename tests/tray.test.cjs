@@ -87,7 +87,8 @@ test('renderer-only canceled close cancels pending startup permanently; missing 
  f.workspace.rootSplit=null;f.workspace.onLayoutReady=cb=>ready=cb;f.workspace.on=()=>({});
  const window={addEventListener(){},setTimeout(cb){reset=cb;}};
  const code=fs.readFileSync('src/side-tabs.js','utf8').split('  watchExit(){')[1].split('  shutdown(){')[0];
- const Harness=new Function('window','document','getCurrentWindow','MainWindowTray','remoteApi','Notice','ssnText','return class Harness { watchExit(){'+code+' }')(window,f.doc,()=>f.main,Controller,f.remote,()=>{},(a,b)=>a);
+ class Win32Controller extends Controller{constructor(...args){super(...args,'win32');}}
+ const Harness=new Function('window','document','getCurrentWindow','MainWindowTray','remoteApi','Notice','ssnText','return class Harness { watchExit(){'+code+' }')(window,f.doc,()=>f.main,Win32Controller,f.remote,()=>{},(a,b)=>a);
  const h=new Harness();Object.assign(h,{app:{workspace:f.workspace,vault:{getName:()=> 'test'}},base:{settingsService:{settings:{closeMainToTray:true}},registerEvent(){}},groups:new Set(),refresh(){}});
  h.watchExit();assert.equal(h.tray.startupPending,true);
  const event=evt();event.cancelable=false;
